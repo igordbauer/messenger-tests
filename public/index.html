@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Pedidos - Tempo Real</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        
+        .status {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        
+        .connected { background: #d4edda; color: #155724; }
+        .disconnected { background: #f8d7da; color: #721c24; }
+        
+        .notification {
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            border-left: 4px solid #007bff;
+            background: #f8f9fa;
+            animation: slideIn 0.3s ease;
+        }
+        
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        
+        .order-created { border-left-color: #28a745; }
+        .order-status-changed { border-left-color: #ffc107; }
+        
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+        }
+        
+        button:hover { background: #0056b3; }
+        button:disabled { background: #6c757d; cursor: not-allowed; }
+        
+        input, select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            margin: 5px;
+        }
+        
+        .orders-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        .order-card {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .order-status {
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        
+        .status-created { background: #e3f2fd; color: #1976d2; }
+        .status-confirmed { background: #e8f5e8; color: #2e7d32; }
+        .status-preparing { background: #fff3e0; color: #f57c00; }
+        .status-shipped { background: #f3e5f5; color: #7b1fa2; }
+        .status-delivered { background: #e8f5e8; color: #388e3c; }
+        .status-cancelled { background: #ffebee; color: #d32f2f; }
+        
+        .notifications-panel {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        
+        .timestamp {
+            font-size: 12px;
+            color: #666;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>🛍️ Sistema de Pedidos - Tempo Real</h1>
+    
+    <!-- Status da Conexão -->
+    <div class="container">
+        <h3>📡 Status da Conexão</h3>
+        <div id="connection-status" class="status disconnected">
+            Desconectado
+        </div>
+        <button onclick="connectWebSocket()">Conectar</button>
+        <button onclick="disconnectWebSocket()">Desconectar</button>
+    </div>
+    
+    <!-- Criar Pedido -->
+    <div class="container">
+        <h3>📝 Criar Novo Pedido</h3>
+        <div>
+            <input type="text" id="customer-name" placeholder="Nome do cliente" value="João Silva">
+            <input type="text" id="order-items" placeholder="Itens (separados por vírgula)" value="Pizza, Refrigerante">
+            <button onclick="createOrder()">Criar Pedido</button>
+        </div>
+    </div>
+    
+    <!-- Pedidos Existentes -->
+    <div class="container">
+        <h3>📦 Pedidos Ativos</h3>
+        <button onclick="loadOrders()">Atualizar Lista</button>
+        <div id="orders-list" class="orders-grid"></div>
+    </div>
+    
+    <!-- Notificações em Tempo Real -->
+    <div class="container">
+        <h3>🔔 Notificações em Tempo Real</h3>
+        <button onclick="clearNotifications()">Limpar</button>
+        <div id="notifications" class="notifications-panel"></div>
+    </div>
+
+    <script>
+        let ws = null;
+        let orders = [];
+        
+        // Conectar WebSocket
+        function connectWebSocket() {
+            try {
+                ws = new WebSocket('ws://localhost:3001/ws');
+                
+                ws.onopen = () => {
+                    console.log('WebSocket conectado');
+                    updateConnectionStatus(true);
+                };
+                
+                ws.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    console.log('Mensagem recebida:', data);
+                    
+                    if (data.type === 'notification') {
+                        showNotification(data.data);
+                        // Atualizar lista de pedidos automaticamente
+                        loadOrders();
+                    } else if (data.type === 'connection') {
+                        showNotification({
+                            type: 'SYSTEM',
+                            message: data.message,
+                            timestamp: data.timestamp
+                        });
+                    }
+                };
+                
+                ws.onclose = () => {
+                    console.log('WebSocket desconectado');
+                    updateConnectionStatus(false);
+                };
+                
+                ws.onerror = (error) => {
+                    console.error('Erro WebSocket:', error);
+                    updateConnectionStatus(false);
+                };
+                
+            } catch (error) {
+                console.error('Erro ao conectar:', error);
+                alert('Erro ao conectar. Certifique-se que o WebSocket server está rodando na porta 3001');
+            }
+        }
+        
+        // Desconectar WebSocket
+        function disconnectWebSocket() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+        }
+        
+        // Atualizar status da conexão
+        function updateConnectionStatus(connected) {
+            const statusEl = document.getElementById('connection-status');
+            if (connected) {
+                statusEl.textContent = 'Conectado ✅';
+                statusEl.className = 'status connected';
+            } else {
+                statusEl.textContent = 'Desconectado ❌';
+                statusEl.className = 'status disconnected';
+            }
+        }
+        
+        // Criar pedido
+        async function createOrder() {
+            const customerName = document.getElementById('customer-name').value;
+            const itemsText = document.getElementById('order-items').value;
+            const items = itemsText.split(',').map(item => item.trim());
+            
+            try {
+                const response = await fetch('http://localhost:3000/orders', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        customerName: customerName,
+                        items: items
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    // alert('Pedido criado com sucesso!');
+                    loadOrders();
+                } else {
+                    alert('Erro ao criar pedido: ' + result.message);
+                }
+            } catch (error) {
+                console.error('Erro:', error);
+                alert('Erro ao criar pedido. Verifique se a API está rodando na porta 3000.');
+            }
+        }
+        
+        // Carregar pedidos
+        async function loadOrders() {
+            try {
+                const response = await fetch('http://localhost:3000/orders');
+                const data = await response.json();
+                orders = data.orders;
+                renderOrders();
+            } catch (error) {
+                console.error('Erro ao carregar pedidos:', error);
+            }
+        }
+        
+        // Renderizar pedidos
+        function renderOrders() {
+            const ordersEl = document.getElementById('orders-list');
+            
+            if (orders.length === 0) {
+                ordersEl.innerHTML = '<p>Nenhum pedido encontrado.</p>';
+                return;
+            }
+            
+            ordersEl.innerHTML = orders.map(order => `
+                <div class="order-card">
+                    <h4>🛍️ Pedido ${order.id.substring(0, 8)}</h4>
+                    <p><strong>Cliente:</strong> ${order.customerName}</p>
+                    <p><strong>Itens:</strong> ${order.items.join(', ')}</p>
+                    <p><strong>Status:</strong> 
+                        <span class="order-status status-${order.status}">${order.status}</span>
+                    </p>
+                    <p><strong>Criado:</strong> ${new Date(order.createdAt).toLocaleString()}</p>
+                    
+                    <div style="margin-top: 10px;">
+                        <select onchange="updateOrderStatus('${order.id}', this.value)">
+                            <option value="">Mudar Status</option>
+                            <option value="confirmed" ${order.status === 'confirmed' ? 'disabled' : ''}>Confirmar</option>
+                            <option value="preparing" ${order.status === 'preparing' ? 'disabled' : ''}>Preparando</option>
+                            <option value="shipped" ${order.status === 'shipped' ? 'disabled' : ''}>Enviado</option>
+                            <option value="delivered" ${order.status === 'delivered' ? 'disabled' : ''}>Entregue</option>
+                            <option value="cancelled" ${order.status === 'cancelled' ? 'disabled' : ''}>Cancelar</option>
+                        </select>
+                    </div>
+                </div>
+            `).join('');
+        }
+        
+        // Atualizar status do pedido
+        async function updateOrderStatus(orderId, newStatus) {
+            if (!newStatus) return;
+            
+            try {
+                const response = await fetch(`http://localhost:3000/orders/${orderId}/status`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ status: newStatus })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    loadOrders(); // Recarrega a lista
+                } else {
+                    alert('Erro ao atualizar status: ' + result.error);
+                }
+            } catch (error) {
+                console.error('Erro:', error);
+                alert('Erro ao atualizar status');
+            }
+        }
+        
+        // Mostrar notificação
+        function showNotification(data) {
+            const notificationsEl = document.getElementById('notifications');
+            
+            const notificationDiv = document.createElement('div');
+            notificationDiv.className = `notification ${data.type.toLowerCase().replace('_', '-')}`;
+            
+            let message = '';
+            if (data.type === 'ORDER_CREATED') {
+                message = `🎉 Novo pedido criado para ${data.customerName}!`;
+            } else if (data.type === 'ORDER_STATUS_CHANGED') {
+                message = `📦 Pedido de ${data.customerName} mudou para: ${data.newStatus}`;
+            } else {
+                message = data.message || 'Notificação do sistema';
+            }
+            
+            notificationDiv.innerHTML = `
+                <div><strong>${message}</strong></div>
+                <div class="timestamp">${new Date(data.timestamp).toLocaleString()}</div>
+            `;
+            
+            // Adiciona no topo
+            notificationsEl.insertBefore(notificationDiv, notificationsEl.firstChild);
+            
+            // Remove notificações antigas (mantém só as últimas 20)
+            while (notificationsEl.children.length > 20) {
+                notificationsEl.removeChild(notificationsEl.lastChild);
+            }
+        }
+        
+        // Limpar notificações
+        function clearNotifications() {
+            document.getElementById('notifications').innerHTML = '';
+        }
+        
+        // Inicialização
+        window.onload = () => {
+            loadOrders();
+            // Conectar automaticamente
+            connectWebSocket();
+        };
+        
+        // Cleanup
+        window.onbeforeunload = () => {
+            if (ws) {
+                ws.close();
+            }
+        };
+    </script>
+</body>
+</html>

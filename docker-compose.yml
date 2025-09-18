@@ -1,0 +1,126 @@
+version: '3.8'
+
+services:
+  # Redis - Persistente
+  redis:
+    image: redis:7-alpine
+    container_name: messaging-redis
+    hostname: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --bind 0.0.0.0 --protected-mode no
+    restart: unless-stopped
+    networks:
+      - messaging-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # API Server - Hot Reload
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      target: api
+    container_name: messaging-api
+    hostname: api
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/dist
+    environment:
+      - NODE_ENV=development
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - messaging-network
+    command: sh -c "sleep 10 && npm run dev:api"
+
+  # WebSocket Server - Hot Reload  
+  websocket:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      target: websocket
+    container_name: messaging-websocket
+    hostname: websocket
+    ports:
+      - "3001:3001"
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/dist
+    environment:
+      - NODE_ENV=development
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - messaging-network
+    command: sh -c "sleep 15 && npm run dev:websocket"
+
+  # Notification Worker - Hot Reload
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      target: worker
+    container_name: messaging-worker
+    hostname: worker
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/dist
+    environment:
+      - NODE_ENV=development
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - messaging-network
+    command: sh -c "sleep 20 && npm run dev:worker"
+
+  # Redis Admin (Opcional - para ver dados do Redis)
+  redis-admin:
+    image: redislabs/redisinsight:latest
+    container_name: messaging-redis-admin
+    hostname: redis-admin
+    ports:
+      - "8001:8001"
+    volumes:
+      - redis_insight_data:/db
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - messaging-network
+
+# Volumes para persistência
+volumes:
+  redis_data:
+    driver: local
+  redis_insight_data:
+    driver: local
+
+# Network isolada
+networks:
+  messaging-network:
+    driver: bridge
+    name: messaging-network

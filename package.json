@@ -1,0 +1,41 @@
+{
+  "name": "messaging-system-demo-ts",
+  "version": "1.0.0",
+  "description": "Sistema de mensageria com Redis para demonstração em TypeScript",
+  "main": "dist/api-server.js",
+  "scripts": {
+    "build": "tsc",
+    "start:api": "node dist/api-server.js",
+    "start:worker": "node dist/notification-worker.js",
+    "start:websocket": "node dist/websocket-server.js",
+    "dev:api": "ts-node-dev --respawn --transpile-only src/api-server.ts",
+    "dev:worker": "ts-node-dev --respawn --transpile-only src/notification-worker.ts",
+    "dev:websocket": "ts-node-dev --respawn --transpile-only src/websocket-server.ts",
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:worker\" \"npm run dev:websocket\"",
+    "dev:all": "concurrently --names \"API,WORKER,WS\" --prefix-colors \"blue,green,yellow\" \"npm run dev:api\" \"npm run dev:worker\" \"npm run dev:websocket\"",
+    "clean": "rimraf dist",
+    "prebuild": "npm run clean",
+    "type-check": "tsc --noEmit",
+    "install:redis": "echo 'Execute: docker run -d -p 6379:6379 --name redis-demo redis:alpine'"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "redis": "^4.6.0",
+    "uuid": "^9.0.0",
+    "ws": "^8.14.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.17",
+    "@types/node": "^20.4.0",
+    "@types/uuid": "^9.0.2",
+    "@types/ws": "^8.5.0",
+    "concurrently": "^8.2.0",
+    "nodemon": "^3.0.0",
+    "rimraf": "^5.0.0",
+    "ts-node": "^10.9.0",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.1.0"
+  },
+  "keywords": ["messaging", "redis", "nodejs", "typescript", "api", "queue"],
+  "author": "Seu Nome"
+}
